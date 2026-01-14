@@ -22,16 +22,80 @@ from unidecode import unidecode
 
 app = Flask(__name__)
 
-# --- CONFIGURAȚIE ---
+# =============================================================================
+# CONFIGURATION
+# =============================================================================
+#
+# OLLAMA_API_URL: The local Ollama API endpoint for generating AI responses.
+#                 Ollama must be running on the same machine (127.0.0.1).
+#                 Default port: 11434. Endpoint: /api/generate for completions.
+#                 Install Ollama: https://ollama.ai/download
+#
+# OLLAMA_MODEL:   The vision-language model used for OCR processing.
+#                 'llava:7b' is a multimodal model capable of understanding
+#                 images and extracting text. It combines LLaVA (Large Language
+#                 and Vision Assistant) with a 7-billion parameter language model.
+#                 Requires ~8GB VRAM. Alternative models: llava:13b, bakllava
+#
 OLLAMA_API_URL = 'http://127.0.0.1:11434/api/generate'
 OLLAMA_MODEL = 'llava:7b'
 
-# Structuri de date globale
+# =============================================================================
+# GLOBAL DATA STRUCTURES
+# =============================================================================
+#
+# These structures are populated at application startup by load_sales_history()
+# and load_products_database() functions. They remain in memory for fast search.
+#
+# PRODUCTS_DB: List[Dict] - Master product database loaded from Excel/CSV files
+#              Each product dict contains:
+#              - 'd': str          - Product denomination (display name)
+#              - 'c': str          - Product code (for inventory/ordering)
+#              - 'norm': str       - Normalized denomination for search matching
+#              - 'score': float    - Sales ranking score from RULAJ_DB
+#              Sorted by 'score' descending (best-selling products first)
+#              Example: {'d': 'NIPLU OTEL ZN 1/2"', 'c': 'N12OZ', 'norm': 'NIPLU OTEL ZN 1/2"', 'score': 1250.0}
+#
+# RULAJ_DB:    Dict[str, float] - Sales history mapping product codes to quantities sold
+#              Used to rank search results by popularity/sales volume.
+#              Key: Product code (str), Value: Total quantity sold (float)
+#              Loaded from files containing 'vandute' or 'rulaj' in filename.
+#              Example: {'N12OZ': 1250.0, 'N34OZ': 890.0, ...}
+#
+# WORD_FREQ:   Counter[str] - Word frequency distribution across all product names
+#              Used for search optimization and relevance scoring.
+#              Contains frequency count of every word in all product denominations.
+#              Example: Counter({'OTEL': 5420, 'NIPLU': 3200, 'ZN': 2890, ...})
+#
 PRODUCTS_DB = []
 RULAJ_DB = {}
 WORD_FREQ = Counter()
 
-# --- SINONIME CORECTE (din v31) ---
+# =============================================================================
+# SYNONYMS DICTIONARY
+# =============================================================================
+#
+# Maps product keywords to their synonyms for search expansion. When a user
+# searches for a term, the search engine also looks for all synonyms.
+#
+# Purpose:
+#   - Handle regional naming variations (CALORIFER vs RADIATOR)
+#   - Map abbreviations to full terms (PPR vs POLIPROPILENA)
+#   - Connect related product types (TEU, TRU, TEI - all T-shaped fittings)
+#
+# Structure: Dict[str, List[str]]
+#   Key: Primary search term (uppercase)
+#   Value: List of equivalent/related terms to also search for
+#
+# Important Notes:
+#   - NIPLU only maps to NIPEL (NOT to MUFA - they are different fittings)
+#   - TEU/TRU/TEI are cross-mapped (regional variations of T-fitting)
+#   - Material synonyms: OTEL/FE/FIER/METAL are equivalent
+#
+# Version History:
+#   - v31: Corrected NIPLU synonyms (removed incorrect MUFA mapping)
+#   - v31: Added TEI/TRU mappings for regional compatibility
+#
 SYNONYMS = {
     # Produse principale
     'CALORIFER': ['RADIATOR', 'ELEMENT', 'CORP'],
@@ -300,12 +364,148 @@ print("=" * 80)
 
 @app.route('/')
 def index():
+    """
+    Serve the main application frontend.
+
+    Returns the index.html template which contains the full single-page
+    application for OCR-based product extraction and search.
+
+    Returns:
+        flask.Response: Rendered HTML template for the frontend UI.
+    """
     return render_template('index.html')
 
 @app.route('/api/search', methods=['POST'])
 def search():
     """
-    API Search cu fix-uri v31
+    NEXUS PRO Product Search API - Intelligent product search with synonym expansion.
+
+    This is the core search endpoint that powers the product lookup functionality.
+    It uses a multi-stage filtering approach to return the most relevant products
+    based on user queries, with results ranked by sales history.
+
+    ALGORITHM OVERVIEW:
+    ===================
+    The search process follows these stages:
+
+    1. INPUT VALIDATION
+       - Requires minimum 2 characters to prevent overly broad searches
+       - Returns empty array for invalid/short queries
+
+    2. QUERY NORMALIZATION (via normalize_query())
+       - Converts to uppercase for case-insensitive matching
+       - Removes diacritics (using unidecode): "țeavă" -> "TEAVA"
+       - Normalizes PPR pipe dimensions: "3EX" -> "32X" (32mm PPR standard)
+       - Converts inch notations: "TOL"/"INCH" -> '"', "½" -> "1/2"
+       - Standardizes regional spellings: "TRU"/"TEI" -> "TEU"
+
+    3. SYNONYM EXPANSION
+       - Each query word is expanded with synonyms from SYNONYMS dict
+       - Example: "CALORIFER" expands to {CALORIFER, RADIATOR, ELEMENT, CORP}
+       - This improves recall for regional naming variations
+
+    4. INITIAL MATCHING
+       - Scans PRODUCTS_DB for products where ALL original query words appear
+       - Uses normalized product names for matching (case-insensitive)
+       - Limited to first 100 matches for performance
+
+    5. PRODUCT TYPE PRE-FILTERING (v31 fix)
+       - Detects if query contains a specific product type (NIPLU, DOP, MUFA, etc.)
+       - Filters results to only include that product type
+       - Critical fix: Searching "NIPLU" no longer returns "MUFA" products
+       - Supported types: NIPLU, DOP, REDUCTIE, REDUS, MUFA, COT, TEU,
+                          FILTRU, SUPAPA, ROBINET, VANA
+
+    6. DIMENSION FILTERING (v31 fix)
+       - Handles complex inch/fraction notation in product searches
+       - When searching for simple dimensions (e.g., 1"), excludes compound
+         dimensions (e.g., 1½", 1¼", 1.1/4")
+       - Regex patterns handle multiple notations: 1"1/4, 1'1/4, 1.1/4, 1 1/4
+       - Prevents mismatches between 1" and 1½" products
+
+    7. RESULT LIMITING
+       - Returns top 30 results (already sorted by sales score from PRODUCTS_DB)
+       - Output contains only 'd' (denomination) and 'c' (code) fields
+
+    REQUEST FORMAT:
+    ===============
+    POST /api/search
+    Content-Type: application/json
+
+    {
+        "query": "NIPLU OTEL 1/2"
+    }
+
+    Query Parameters:
+        - query (str, required): Product search term
+          - Minimum 2 characters
+          - Can include product type, material, dimensions
+          - Supports Romanian diacritics (automatically normalized)
+          - Supports inch fractions: 1/2, 3/4, 1/4, ½, ¾, ¼
+
+    RESPONSE FORMAT:
+    ================
+    Success (200 OK):
+    [
+        {"d": "NIPLU OTEL ZN 1/2\"", "c": "N12OZ"},
+        {"d": "NIPLU OTEL ZN 1/2\" M", "c": "N12OZM"},
+        ...
+    ]
+
+    Response Fields:
+        - d (str): Product denomination (full product name for display)
+        - c (str): Product code (used for inventory/ordering systems)
+
+    Empty/Invalid Query (200 OK):
+    []
+
+    Error (200 OK - errors are returned as empty arrays):
+    []
+
+    USAGE EXAMPLES:
+    ===============
+
+    Example 1: Basic product search
+        Query: {"query": "robinet"}
+        Result: All products containing "ROBINET" or synonyms (VANA, VENTIL)
+
+    Example 2: Product type + material
+        Query: {"query": "NIPLU OTEL"}
+        Result: Only NIPLU products made of steel, excludes MUFA products
+
+    Example 3: Dimension filtering
+        Query: {"query": "ROBINET 1\""}
+        Result: 1" valves only, excludes 1½", 1¼" products
+
+    Example 4: Compound fraction
+        Query: {"query": "NIPLU 1.1/2"}
+        Result: Only 1½" nipples (compound inch-and-half)
+
+    Example 5: Regional variation
+        Query: {"query": "CALORIFER 600x1400"}
+        Result: Searches for CALORIFER, RADIATOR, ELEMENT with those dimensions
+
+    PERFORMANCE NOTES:
+    ==================
+    - PRODUCTS_DB is pre-sorted by sales score, so top results are already ranked
+    - Initial limit of 100 prevents scanning entire database for broad queries
+    - Synonym expansion adds minimal overhead (dictionary lookup)
+    - Regex dimension filtering is applied only when inch patterns detected
+
+    VERSION HISTORY:
+    ================
+    v32: Current version with all v31 fixes integrated
+    v31: Added product type pre-filtering and dimension regex fixes
+         - Fixed: "NIPLU" search no longer returns "MUFA" products
+         - Fixed: "1\"" search excludes compound fractions like 1½"
+    v2.0: Initial implementation with basic word matching
+
+    Raises:
+        No exceptions are raised to the client. All errors return empty array [].
+
+    Returns:
+        flask.Response: JSON array of matching products (max 30)
+                       Each item: {"d": denomination, "c": product_code}
     """
     try:
         data = request.json
@@ -350,7 +550,134 @@ def search():
 
 @app.route('/api/ocr', methods=['POST'])
 def process_ocr():
-    """OCR processing (identic cu v2.0)"""
+    """
+    OCR Image Processing API - Extract products from handwritten lists using AI vision.
+
+    This endpoint processes images of handwritten product lists (common in plumbing/
+    heating installation work) and extracts structured product information using
+    the Ollama LLaVA vision-language model.
+
+    WORKFLOW:
+    =========
+    1. Receive base64-encoded image from client
+    2. Send image to Ollama LLaVA model with domain-specific prompt
+    3. Parse AI response to extract JSON with products and quantities
+    4. Return structured data for automatic product matching
+
+    USE CASE:
+    =========
+    Installation technicians often take photos of handwritten order lists.
+    This OCR endpoint converts those photos into structured data that can
+    be used with the /api/search endpoint to find matching products in
+    the database, dramatically speeding up the order entry process.
+
+    REQUEST FORMAT:
+    ===============
+    POST /api/ocr
+    Content-Type: application/json
+
+    {
+        "image": "<base64-encoded-image-data>"
+    }
+
+    Request Parameters:
+        - image (str, required): Base64-encoded image data
+          - Supports common formats: JPEG, PNG, WebP
+          - Do NOT include data URI prefix (e.g., "data:image/jpeg;base64,")
+          - Image should be clear and well-lit for best results
+          - Handwritten text should be legible
+
+    RESPONSE FORMAT:
+    ================
+    Success (200 OK):
+    {
+        "items": [
+            {"text": "NIPLU OTEL 1/2", "qty": 5},
+            {"text": "COT PPR 32", "qty": 10},
+            {"text": "ROBINET COLTAR 1/2", "qty": 2}
+        ]
+    }
+
+    Response Fields:
+        - items (array): List of detected products
+            - text (str): Product name/description as read from image
+            - qty (int): Quantity detected (defaults to 1 if not specified)
+
+    Error - Missing Image (200 OK):
+    {"error": "Lipseste imaginea"}
+
+    Error - Ollama Connection Failed (200 OK):
+    {"error": "Nu mă pot conecta la Ollama."}
+
+    Error - Ollama API Error (200 OK):
+    {"error": "Ollama Error: <error_details>"}
+
+    Error - Invalid JSON Response (200 OK):
+    {"error": "Nu am găsit JSON valid", "raw": "<raw_response>"}
+
+    Error - JSON Decode Error (200 OK):
+    {"error": "Eroare decodare JSON", "raw": "<cleaned_response>"}
+
+    OLLAMA CONFIGURATION:
+    =====================
+    - Model: llava:7b (vision-language model)
+    - Temperature: 0.1 (low temperature for consistent, focused responses)
+    - Timeout: 120 seconds (OCR can take time for complex images)
+    - Streaming: Disabled (wait for complete response)
+
+    The prompt instructs the model to:
+    - Act as a plumbing/heating installation expert
+    - Analyze handwritten list images
+    - Extract product names and quantities
+    - Return ONLY valid JSON (no markdown formatting)
+    - Default quantity to 1 if not visible
+
+    AI RESPONSE PARSING:
+    ====================
+    The Ollama model sometimes returns JSON wrapped in markdown code blocks
+    or with extra text. The parsing logic handles this by:
+    1. Stripping markdown code block markers (```json, ```)
+    2. Using regex to extract the JSON object from the response
+    3. Parsing the extracted JSON
+    4. Returning raw response on parse failure for debugging
+
+    PREREQUISITES:
+    ==============
+    - Ollama must be installed and running (default: http://127.0.0.1:11434)
+    - The llava:7b model must be downloaded: `ollama pull llava:7b`
+    - Minimum ~8GB VRAM recommended for llava:7b
+
+    USAGE EXAMPLE:
+    ==============
+    JavaScript Client:
+        const imageBase64 = await toBase64(file);  // Convert file to base64
+        const response = await fetch('/api/ocr', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({image: imageBase64})
+        });
+        const data = await response.json();
+        // data.items contains extracted products
+
+    LIMITATIONS:
+    ============
+    - Accuracy depends on handwriting legibility
+    - Works best with Romanian product names (plumbing/heating domain)
+    - May struggle with poor lighting or low-resolution images
+    - Processing time varies (typically 5-30 seconds depending on image)
+
+    VERSION HISTORY:
+    ================
+    v2.0: Initial implementation with LLaVA model
+    v32: Unchanged from v2.0 (stable and working)
+
+    Raises:
+        No exceptions propagate to client. All errors return JSON error objects.
+
+    Returns:
+        flask.Response: JSON object with 'items' array on success,
+                       or 'error' string (and optional 'raw' debug info) on failure.
+    """
     try:
         data = request.json
         image_base64 = data.get('image', '')
