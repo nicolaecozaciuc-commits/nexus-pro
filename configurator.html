@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Configurator Pompe de Căldură</title>
+    <style>
+        /* CSS pentru Design și Funcționalitate */
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 20px;
+            background-color: #f4f7f6;
+            color: #333;
+        }
+        .configurator-container {
+            max-width: 800px;
+            margin: 0 auto;
+            background-color: #fff;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.1);
+        }
+        .progress-bar {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 30px;
+            position: relative;
+        }
+        .progress-bar::before {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 0;
+            right: 0;
+            height: 4px;
+            background-color: #e0e0e0;
+            transform: translateY(-50%);
+            z-index: 0;
+        }
+        .step-dot {
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            background-color: #ccc;
+            color: #fff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            z-index: 1;
+            transition: background-color 0.3s;
+            cursor: pointer;
+            border: 2px solid #fff;
+        }
+        .step-dot.active {
+            background-color: #007bff;
+        }
+        .step-dot.done {
+            background-color: #28a745;
+        }
+        .step-content {
+            margin-top: 20px;
+            padding: 20px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+        }
+        .card-option {
+            border: 1px solid #ccc;
+            padding: 15px;
+            margin-bottom: 10px;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s;
+            background-color: #f9f9f9;
+        }
+        .card-option:hover {
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+        }
+        .card-option.selected {
+            border-color: #007bff;
+            background-color: #e7f4ff;
+            box-shadow: 0 0 5px rgba(0, 123, 255, 0.5);
+        }
+        .card-option h4 {
+            margin-top: 0;
+            color: #007bff;
+        }
+        .button-group {
+            margin-top: 30px;
+            display: flex;
+            justify-content: space-between;
+        }
+        .btn {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: background-color 0.2s;
+        }
+        .btn-primary {
+            background-color: #007bff;
+            color: white;
+        }
+        .btn-primary:hover {
+            background-color: #0056b3;
+        }
+        .btn-secondary {
+            background-color: #6c757d;
+            color: white;
+        }
+        .btn-secondary:hover {
+            background-color: #5a6268;
+        }
+        .alert-info {
+            padding: 15px;
+            margin-top: 15px;
+            background-color: #e9ecef;
+            border: 1px solid #ced4da;
+            border-radius: 5px;
+        }
+        .result-box {
+            background-color: #f0f8ff;
+            border: 2px solid #007bff;
+            padding: 20px;
+            border-radius: 10px;
+            margin-top: 20px;
+        }
+        .result-box h3 {
+            color: #007bff;
+        }
+        .result-detail {
+            margin-top: 15px;
+            padding: 10px;
+            border-left: 4px solid #007bff;
+            background-color: #fff;
+        }
+        .climatic-zone-map {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 15px;
+            margin-top: 15px;
+        }
+        .zone-card {
+            padding: 15px;
+            border-radius: 8px;
+            border: 1px solid #e0e0e0;
+            transition: all 0.2s;
+        }
+        .zone-card h5 {
+            margin-top: 0;
+        }
+        .zone-I { background-color: #e6ffe6; border-color: #28a745; }
+        .zone-II { background-color: #ffffe6; border-color: #ffc107; }
+        .zone-III { background-color: #ffe6e6; border-color: #dc3545; }
+        .zone-IV { background-color: #e6f7ff; border-color: #007bff; }
+        .zone-V { background-color: #f0e6ff; border-color: #6f42c1; }
+
+        /* Stiluri pentru câmpurile de dimensiuni */
+        .dimension-inputs {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+        .dimension-group {
+            border: 1px solid #ccc;
+            padding: 15px;
+            border-radius: 8px;
+        }
+        .floor-heating { border-color: #28a745; background-color: #f2fff2; }
+        .radiator-heating { border-color: #ffc107; background-color: #fffbf2; }
+    </style>
+</head>
+<body>
+
+<div class="configurator-container" id="heat_pump_configurator">
+    <h2>Configurator Pompe de Căldură</h2>
+
+    <div class="progress-bar" id="progress_bar">
+        </div>
+
+    <div id="step_container">
+        </div>
+</div>
+
+<script>
+    const configurator = document.getElementById('heat_pump_configurator');
+    const stepContainer = document.getElementById('step_container');
+    const progressBar = document.getElementById('progress_bar');
+
+    let currentStep = 1;
+    const totalSteps = 9; // 8 pași + 1 rezultat
+    let config = {
+        buildingType: null,
+        climaticZone: null,
+        electricConnection: null,
+        systemType: null,
+        heatingSystem: null,
+        floorArea: null, // Suprafața pardoseală (m²)
+        radiatorArea: null, // Suprafața radiatoare (m²)
+        radiatorHeight: 2.7, // Înălțimea medie (m) - default
+        insulation: null,
+        windowArea: null,
+        windowType: null,
+        domesticHotWater: false,
+        cooling: false,
+        calculatedPower: null
+    };
+
+    // Obiectele de suport pentru calcul (W/m² și W/m³)
+    const THERMAL_NEED_M2 = {
+        // W/m² pentru încălzire în pardoseală
+        // [Zona][Izolație: 'Slabă', 'Medie', 'Bună', 'Excelentă']
+        'Zona I': { 'Slabă': 80, 'Medie': 60, 'Bună': 45, 'Excelentă': 30 },
+        'Zona II': { 'Slabă': 90, 'Medie': 70, 'Bună': 50, 'Excelentă': 35 },
+        'Zona III': { 'Slabă': 100, 'Medie': 80, 'Bună': 60, 'Excelentă': 40 },
+        'Zona IV': { 'Slabă': 110, 'Medie': 90, 'Bună': 70, 'Excelentă': 45 },
+        'Zona V': { 'Slabă': 120, 'Medie': 100, 'Bună': 80, 'Excelentă': 50 }
+    };
+
+    const THERMAL_NEED_M3 = {
+        // W/m³ pentru radiatoare/ventiloconvectoare (C107)
+        // [Zona][Izolație: 'Slabă', 'Medie', 'Bună', 'Excelentă']
+        'Zona I': { 'Slabă': 35, 'Medie': 25, 'Bună': 20, 'Excelentă': 15 },
+        'Zona II': { 'Slabă': 40, 'Medie': 30, 'Bună': 22, 'Excelentă': 17 },
+        'Zona III': { 'Slabă': 45, 'Medie': 35, 'Bună': 25, 'Excelentă': 18 },
+        'Zona IV': { 'Slabă': 50, 'Medie': 40, 'Bună': 28, 'Excelentă': 20 },
+        'Zona V': { 'Slabă': 55, 'Medie': 45, 'Bună': 32, 'Excelentă': 22 }
+    };
+
+    const WINDOW_FACTOR = {
+        // [Proporție]-[Tip Geam] -> Factor de corecție (creștere)
+        'Mică-Triplu': 1.05, 'Medie-Triplu': 1.10, 'Mare-Triplu': 1.15,
+        'Mică-Dublu modern': 1.08, 'Medie-Dublu modern': 1.15, 'Mare-Dublu modern': 1.22,
+        'Mică-Dublu vechi': 1.15, 'Medie-Dublu vechi': 1.28, 'Mare-Dublu vechi': 1.38,
+        'Mică-Simplu': 1.25, 'Medie-Simplu': 1.40, 'Mare-Simplu': 1.50
+    };
+
+    // Funcție pentru a genera bara de progres
+    function renderProgressBar() {
+        progressBar.innerHTML = '';
+        for (let i = 1; i <= 8; i++) {
+            const dot = document.createElement('div');
+            dot.className = 'step-dot';
+            if (i < currentStep) {
+                dot.classList.add('done');
+            } else if (i === currentStep) {
+                dot.classList.add('active');
+            }
+            dot.textContent = i;
+            // nu permitem click-uri pe pașii viitori
+            if (i < currentStep) {
+                 dot.onclick = () => setStep(i);
+            }
+            progressBar.appendChild(dot);
+        }
+    }
+
+    // Funcție pentru a verifica dacă un pas este completat
+    function isStepValid(step) {
+        switch (step) {
+            case 1: return !!config.buildingType;
+            case 2: return !!config.climaticZone;
+            case 3: return !!config.electricConnection;
+            case 4: return !!config.systemType;
+            case 5: return !!config.heatingSystem;
+            case 6:
+                const heating = config.heatingSystem;
+                if (heating === 'Încălzire în pardoseală') {
+                    return !!config.floorArea && parseInt(config.floorArea) > 0;
+                }
+                if (heating === 'Radiatoare clasice' || heating === 'Ventiloconvectoare') {
+                    return !!config.radiatorArea && parseInt(config.radiatorArea) > 0 && !!config.radiatorHeight && parseFloat(config.radiatorHeight) > 0;
+                }
+                if (heating === 'Mix radiatoare + pardoseală') {
+                    return !!config.floorArea && parseInt(config.floorArea) >= 0 && !!config.radiatorArea && parseInt(config.radiatorArea) >= 0 && !!config.radiatorHeight && parseFloat(config.radiatorHeight) > 0 && (parseInt(config.floorArea) > 0 || parseInt(config.radiatorArea) > 0);
+                }
+                return false;
+            case 7: return !!config.windowArea && !!config.windowType;
+            case 8: return true; // Opțional, se trece direct
+            default: return false;
+        }
+    }
+
+    // Funcție principală pentru schimbarea pașilor
+    function setStep(step) {
+        if (step < 1 || step > totalSteps) return;
+
+        // Validare înainte de a trece la pasul următor
+        if (step > currentStep && !isStepValid(currentStep)) {
+            alert('Vă rugăm să completați toate câmpurile obligatorii pentru a continua.');
+            return;
+        }
+
+        currentStep = step;
+        renderStepContent();
+        renderProgressBar();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    // Funcție pentru a calcula puterea necesară
+    function calculatePower() {
+        if (!isStepValid(6) || !isStepValid(7)) {
+            config.calculatedPower = 'N/A';
+            return;
+        }
+
+        const zoneKey = config.climaticZone;
+        const insulationKey = config.insulation;
+        const heatingSystem = config.heatingSystem;
+        const windowKey = config.windowArea + '-' + config.windowType;
+
+        let totalPowerKW = 0;
+        let thermalNeedM2 = THERMAL_NEED_M2[zoneKey][insulationKey];
+        let thermalNeedM3 = THERMAL_NEED_M3[zoneKey][insulationKey];
+        const windowFactor = WINDOW_FACTOR[windowKey] || 1.10; // Default: 10% corecție
+        const safetyFactor = 1.1; // Rezervă 10%
+
+        if (heatingSystem === 'Încălzire în pardoseală') {
+            const area = parseInt(config.floorArea);
+            const factorM2 = 0.9; // Factor de eficiență pardoseală
+            // Putere (kW) = (Suprafață m² * W/m² * Factor M2) / 1000
+            totalPowerKW = (area * thermalNeedM2 * factorM2) / 1000;
+        } else if (heatingSystem === 'Radiatoare clasice' || heatingSystem === 'Ventiloconvectoare') {
+            const area = parseInt(config.radiatorArea);
+            const height = parseFloat(config.radiatorHeight);
+            const volume = area * height;
+            const factorSystem = (heatingSystem === 'Radiatoare clasice') ? 1.0 : 0.95; // Factor radiatoare/ventiloconvectoare
+            // Putere (kW) = (Volum m³ * W/m³ * Factor Sistem) / 1000
+            totalPowerKW = (volume * thermalNeedM3 * factorSystem) / 1000;
+        } else if (heatingSystem === 'Mix radiatoare + pardoseală') {
+            const floorArea = parseInt(config.floorArea) || 0;
+            const radiatorArea = parseInt(config.radiatorArea) || 0;
+            const height = parseFloat(config.radiatorHeight);
+            const radiatorVolume = radiatorArea * height;
+
+            const floorFactorM2 = 0.9;
+            const radiatorFactorSystem = 1.0;
+
+            const floorPower = (floorArea * thermalNeedM2 * floorFactorM2) / 1000;
+            const radiatorPower = (radiatorVolume * thermalNeedM3 * radiatorFactorSystem) / 1000;
+
+            totalPowerKW = floorPower + radiatorPower;
+        }
+
+        // Aplică factorul de corecție vitrată și factorul de siguranță la final
+        totalPowerKW = totalPowerKW * windowFactor * safetyFactor;
+        config.calculatedPower = totalPowerKW.toFixed(2);
+    }
+
+    // Funcție pentru a randa conținutul pasului curent
+    function renderStepContent() {
+        stepContainer.innerHTML = '';
+        let html = '';
+
+        const createCard = (value, label, details) => {
+            const isSelected = config[stepStateKey] === value;
+            return `
+                <div class="card-option ${isSelected ? 'selected' : ''}" onclick="selectOption('${stepStateKey}', '${value}')">
+                    <h4>${label}</h4>
+                    <p>${details}</p>
+                </div>
+            `;
+        };
+
+        const createInput = (id, label, type = 'text', value = '', placeholder = '', required = true, step = 'any', min = 0) => {
+            return `
+                <div class="form-group">
+                    <label for="${id}"><strong>${label}</strong></label>
+                    <input type="${type}" id="${id}" class="form-control" value="${value}" placeholder="${placeholder}" ${required ? 'required' : ''} step="${step}" min="${min}" oninput="updateConfig('${id}', this.value)">
+                </div>
+            `;
+        };
+
+        let stepStateKey = '';
+
+        switch (currentStep) {
+            case 1:
+                stepStateKey = 'buildingType';
+                html = `
+                    <h3>Pasul 1: Tipul de Clădire</h3>
+                    <p>Selectează tipul spațiului care necesită încălzire.</p>
+                    ${createCard('Apartament', 'Apartament', 'De obicei, necesar termic mai mic și branșament monofazat. Nu este necesară răcirea.')}
+                    ${createCard('Casă', 'Casă', 'Necesită putere termică medie/mare, izolație variabilă și branșament trifazat sau monofazat.')}
+                    ${createCard('Comercial', 'Spațiu Comercial (Birouri/Showroom)', 'Necesită putere mare (VRF/Heavy Duty), funcționare intensivă și branșament trifazat.')}
+                `;
+                break;
+
+            case 2:
+                stepStateKey = 'climaticZone';
+                html = `
+                    <h3>Pasul 2: Zona Climatică</h3>
+                    <p>Alege zona climatică în care se află clădirea, conform normativului românesc (NP-048-2000). Aceasta influențează necesarul termic.</p>
+                    <div class="climatic-zone-map">
+                        <div class="zone-card zone-I ${config.climaticZone === 'Zona I' ? 'selected' : ''}" onclick="selectOption('climaticZone', 'Zona I')"><h5>Zona I - Blândă (-10°C)</h5><p>Litoral, Sud Dobrogea. **Ex: Constanța, Mangalia.** Medie Ianuare: +0.5°C.</p></div>
+                        <div class="zone-card zone-II ${config.climaticZone === 'Zona II' ? 'selected' : ''}" onclick="selectOption('climaticZone', 'Zona II')"><h5>Zona II - Moderată (-15°C)</h5><p>Sud, Sud-Vest. **Ex: Craiova, Turnu Severin.** Medie Ianuarie: -1/-2°C.</p></div>
+                        <div class="zone-card zone-III ${config.climaticZone === 'Zona III' ? 'selected' : ''}" onclick="selectOption('climaticZone', 'Zona III')"><h5>Zona III - Temperată-Rece (-18°C)</h5><p>Centru, Est, Sud-Est. **Ex: București, Iași, Suceava.** Medie Ianuarie: -2/-3°C.</p></div>
+                        <div class="zone-card zone-IV ${config.climaticZone === 'Zona IV' ? 'selected' : ''}" onclick="selectOption('climaticZone', 'Zona IV')"><h5>Zona IV - Rece (-21°C)</h5><p>Transilvania, Nord. **Ex: Cluj, Brașov, Rădăuți.** Medie Ianuarie: -3/-4°C.</p></div>
+                        <div class="zone-card zone-V ${config.climaticZone === 'Zona V' ? 'selected' : ''}" onclick="selectOption('climaticZone', 'Zona V')"><h5>Zona V - Foarte Rece (-24°C)</h5><p>Zone montane, Depresiuni. **Ex: Miercurea Ciuc, Vatra Dornei.** Medie Ianuarie: -4/-6°C.</p></div>
+                    </div>
+                `;
+                break;
+
+            case 3:
+                stepStateKey = 'electricConnection';
+                html = `
+                    <h3>Pasul 3: Tipul de Branșament Electric</h3>
+                    <p>Tipul de branșament influențează puterea maximă a pompei de căldură.</p>
+                    ${createCard('Monofazat (230V)', 'Monofazat (230V)', 'Putere limitată: max 19 kW (Ideal pentru apartamente și case mici/medii).')}
+                    ${createCard('Trifazat (380V)', 'Trifazat (380V)', 'Permite puteri mari (Peste 19 kW). Necesar pentru case mari și sisteme comerciale.')}
+                `;
+                break;
+
+            case 4:
+                stepStateKey = 'systemType';
+                html = `
+                    <h3>Pasul 4: Tipul de Sistem</h3>
+                    <p>Alege tipul constructiv al pompei de căldură pe care îl preferi.</p>
+                    ${createCard('Split', 'Split', 'Unitate exterioară + Unitate interioară (hidrobox). Necesită instalare de către frigorist (freon).')}
+                    ${createCard('Monobloc', 'Monobloc', 'Toată instalația în unitatea exterioară. Instalare simplă, doar cu apă în casă (anti-îngheț necesar).')}
+                    ${createCard('Hydrosplit', 'Hydrosplit', 'Performanță maximă. Modul hidraulic separat la interior. Permite distanțe mari de montaj.')}
+                `;
+                break;
+
+            case 5:
+                stepStateKey = 'heatingSystem';
+                html = `
+                    <h3>Pasul 5: Sistemul de Încălzire Actual</h3>
+                    <p>Tipul de sistem influențează temperatura de lucru a pompei și necesarul termic (W/m² sau W/m³) conform C107.</p>
+                    ${createCard('Încălzire în pardoseală', 'Încălzire în Pardoseală', 'Temperatură joasă (35-45°C), eficiență maximă (COP mare). Calculul folosește W/m².')}
+                    ${createCard('Radiatoare clasice', 'Radiatoare Clasice', 'Temperatură ridicată (55-75°C), eficiență mai mică. Calculul folosește W/m³ (volum).')}
+                    ${createCard('Ventiloconvectoare', 'Ventiloconvectoare', 'Temperatură medie (45-55°C), eficiență bună. Calculul folosește W/m³ (volum).')}
+                    ${createCard('Mix radiatoare + pardoseală', 'Mix Radiatoare + Pardoseală', 'Combinație de sisteme. Necesară introducerea separată a suprafeței (m²) și volumului (m³).')}
+                `;
+                break;
+
+            case 6:
+                stepStateKey = 'dimensions';
+                const heatingType = config.heatingSystem;
+                let dimensionHtml = '';
+
+                // Câmp pentru înălțime, necesar pentru calculul volumului
+                const heightInput = createInput('radiatorHeight', 'Înălțimea medie a camerelor (m)', 'number', config.radiatorHeight || 2.7, 'Ex: 2.7', true, '0.1', '1.0');
+
+                if (heatingType === 'Încălzire în pardoseală') {
+                    dimensionHtml = `
+                        <div class="dimension-group floor-heating">
+                            <h4>Suprafață totală radiantă (Pardoseală)</h4>
+                            ${createInput('floorArea', 'Suprafață încălzită (m²)', 'number', config.floorArea || '', 'Ex: 120', true, '1', '10')}
+                            <p class="alert-info">Pentru pardoseală, calculăm necesarul în **W/m²**.</p>
+                        </div>
+                    `;
+                } else if (heatingType === 'Radiatoare clasice' || heatingType === 'Ventiloconvectoare') {
+                    dimensionHtml = `
+                        <div class="dimension-group radiator-heating">
+                            <h4>Suprafață și Volum total (Radiatoare/Ventiloconvectoare)</h4>
+                            ${createInput('radiatorArea', 'Suprafață încălzită (m²)', 'number', config.radiatorArea || '', 'Ex: 120')}
+                            ${heightInput}
+                            <p class="alert-info">Volumul calculat: **${(config.radiatorArea * config.radiatorHeight || 0).toFixed(1)} m³**. Pentru radiatoare, calculăm necesarul în **W/m³** conform C107.</p>
+                        </div>
+                    `;
+                } else if (heatingType === 'Mix radiatoare + pardoseală') {
+                    dimensionHtml = `
+                        <h4>Logica de calcul Mix (separat)</h4>
+                        <div class="dimension-group floor-heating">
+                            <h5>🟢 Zonă Pardoseală</h5>
+                            ${createInput('floorArea', 'Suprafață radiantă (m²)', 'number', config.floorArea || '', 'Ex: 60')}
+                            <p>Necesarul termic se calculează în **W/m²**.</p>
+                        </div>
+                        <div class="dimension-group radiator-heating">
+                            <h5>🟠 Zonă Radiatoare/Ventiloconvectoare</h5>
+                            ${createInput('radiatorArea', 'Suprafață convectivă (m²)', 'number', config.radiatorArea || '', 'Ex: 60')}
+                            ${heightInput}
+                            <p>Volumul calculat: **${(config.radiatorArea * config.radiatorHeight || 0).toFixed(1)} m³**. Necesarul termic se calculează în **W/m³**.</p>
+                        </div>
+                    `;
+                } else {
+                    dimensionHtml = '<p class="alert-info">Vă rugăm să reveniți la Pasul 5 și să alegeți un sistem de încălzire.</p>';
+                }
+
+                html = `
+                    <h3>Pasul 6: Dimensiuni Spațiu & Izolație</h3>
+                    <p>Introduceți dimensiunile și nivelul de izolație. Acestea determină necesarul termic specific (W/m² sau W/m³).</p>
+                    <div class="dimension-inputs">
+                        ${dimensionHtml}
+                        <div class="form-group">
+                            <label for="insulation"><strong>Nivelul de Izolație al Clădirii</strong></label>
+                            <select id="insulation" onchange="updateConfig('insulation', this.value)" required>
+                                <option value="">Selectează...</option>
+                                <option value="Slabă" ${config.insulation === 'Slabă' ? 'selected' : ''}>Slabă (Ziduri neizolate, Geamuri vechi)</option>
+                                <option value="Medie" ${config.insulation === 'Medie' ? 'selected' : ''}>Medie (Izolație polistiren 5cm)</option>
+                                <option value="Bună" ${config.insulation === 'Bună' ? 'selected' : ''}>Bună (Izolație polistiren 10cm, Geamuri moderne)</option>
+                                <option value="Excelentă" ${config.insulation === 'Excelentă' ? 'selected' : ''}>Excelentă (Casă pasivă/NZEB - 15cm+, Triplu strat)</option>
+                            </select>
+                        </div>
+                    </div>
+                `;
+                break;
+
+            case 7:
+                stepStateKey = 'windows';
+                html = `
+                    <h3>Pasul 7: Suprafața Vitrată (Ferestre)</h3>
+                    <p>Ferestrele sunt o sursă majoră de pierderi termice. Alegeți opțiunile pentru o corecție precisă a puterii.</p>
+
+                    <div class="form-group">
+                        <label for="windowArea"><strong>Proporția Suprafeței Vitrate</strong></label>
+                        <select id="windowArea" onchange="updateConfig('windowArea', this.value)" required>
+                            <option value="">Selectează...</option>
+                            <option value="Mică" ${config.windowArea === 'Mică' ? 'selected' : ''}>Mică (Sub 10% - Ferestre normale)</option>
+                            <option value="Medie" ${config.windowArea === 'Medie' ? 'selected' : ''}>Medie (10-20% - Multe ferestre)</option>
+                            <option value="Mare" ${config.windowArea === 'Mare' ? 'selected' : ''}>Mare (Peste 20% - Panoramic/Pereți cortină)</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="windowType"><strong>Tipul de Geamuri</strong></label>
+                        <select id="windowType" onchange="updateConfig('windowType', this.value)" required>
+                            <option value="">Selectează...</option>
+                            <option value="Triplu" ${config.windowType === 'Triplu' ? 'selected' : ''}>Geam triplu/Low-E (Izolație excelentă)</option>
+                            <option value="Dublu modern" ${config.windowType === 'Dublu modern' ? 'selected' : ''}>Geam dublu modern (U=1.1-1.3)</option>
+                            <option value="Dublu vechi" ${config.windowType === 'Dublu vechi' ? 'selected' : ''}>Geam dublu vechi (U=2.8-3.0)</option>
+                            <option value="Simplu" ${config.windowType === 'Simplu' ? 'selected' : ''}>Geam simplu (Pierderi foarte mari)</option>
+                        </select>
+                    </div>
+                    <p class="alert-info">Factorul de corecție va fi aplicat în funcție de combinația aleasă (între 1.05 și 1.50).</p>
+                `;
+                break;
+
+            case 8:
+                stepStateKey = 'options';
+                html = `
+                    <h3>Pasul 8: Funcții Suplimentare</h3>
+                    <p>Alege opțiunile suplimentare pe care le dorești de la sistemul tău.</p>
+
+                    <div class="card-option ${config.domesticHotWater ? 'selected' : ''}" onclick="toggleOption('domesticHotWater')">
+                        <h4>Apă Caldă Menajeră (ACM)</h4>
+                        <p>Dorești ca pompa să producă și apă caldă menajeră (ACM)? **ACM-ul este produs prioritar, separat de încălzire.**</p>
+                    </div>
+
+                    <div class="card-option ${config.cooling ? 'selected' : ''}" onclick="toggleOption('cooling')">
+                        <h4>Răcire (Funcție de Aer Condiționat)</h4>
+                        <p>Dorești ca pompa de căldură să poată răci spațiul pe timpul verii (utilizând ventiloconvectoare sau pardoseală răcită)?</p>
+                    </div>
+                `;
+                calculatePower();
+                break;
+
+            case 9:
+                // Pasul de Rezultate
+                const power = config.calculatedPower;
+                let calculationDetails = '';
+                const zoneKey = config.climaticZone;
+                const insulationKey = config.insulation;
+                let thermalValue = '';
+                let areaOrVolume = '';
+
+                if (config.heatingSystem === 'Încălzire în pardoseală') {
+                    thermalValue = THERMAL_NEED_M2[zoneKey][insulationKey] + ' W/m²';
+                    areaOrVolume = config.floorArea + ' m²';
+                    calculationDetails = `${areaOrVolume} × ${thermalValue} × 0.9 (Factor pardoseală)`;
+                } else if (config.heatingSystem === 'Radiatoare clasice' || config.heatingSystem === 'Ventiloconvectoare') {
+                    thermalValue = THERMAL_NEED_M3[zoneKey][insulationKey] + ' W/m³';
+                    const volume = (config.radiatorArea * config.radiatorHeight).toFixed(1);
+                    areaOrVolume = volume + ' m³ (' + config.radiatorArea + ' m² × ' + config.radiatorHeight + ' m)';
+                    calculationDetails = `${areaOrVolume} × ${thermalValue} × ${config.heatingSystem === 'Radiatoare clasice' ? '1.0' : '0.95'} (Factor sistem C107)`;
+                } else if (config.heatingSystem === 'Mix radiatoare + pardoseală') {
+                    const thermalM2 = THERMAL_NEED_M2[zoneKey][insulationKey] + ' W/m²';
+                    const thermalM3 = THERMAL_NEED_M3[zoneKey][insulationKey] + ' W/m³';
+                    const radiatorVolume = (config.radiatorArea * config.radiatorHeight).toFixed(1);
+
+                    calculationDetails = `
+                        **Pardoseală:** ${config.floorArea} m² × ${thermalM2} × 0.9 +
+                        **Radiatoare:** ${radiatorVolume} m³ × ${thermalM3} × 1.0 (Conform C107)
+                    `;
+                }
+
+                const windowKeyResult = config.windowArea + '-' + config.windowType;
+                const windowCorrection = WINDOW_FACTOR[windowKeyResult].toFixed(2);
+                const basePower = (power / (1.1 * windowCorrection)).toFixed(2);
+
+                html = `
+                    <h3>Pasul 9: Rezultate și Recomandare</h3>
+                    <p>Configuratorul a calculat puterea termică necesară (la temperatura exterioară de calcul) pe baza datelor introduse, conform normativelor **C107**.</p>
+
+                    <div class="result-box">
+                        <h3>⚡️ Putere Termică Necesară: **${power} kW**</h3>
+                        <p>Această putere asigură confortul termic la temperatura de calcul a zonei dvs. climatice.</p>
+
+                        <div class="result-detail">
+                            <h4>Sumarul Configurației</h4>
+                            <p><strong>Tip Clădire:</strong> ${config.buildingType}</p>
+                            <p><strong>Zonă Climatică:</strong> ${config.climaticZone} (${THERMAL_NEED_M2[zoneKey][insulationKey]} W/m² / ${THERMAL_NEED_M3[zoneKey][insulationKey]} W/m³)</p>
+                            <p><strong>Izolație:</strong> ${config.insulation}</p>
+                            <p><strong>Sistem Încălzire:</strong> ${config.heatingSystem}</p>
+                            <p><strong>Suprafață/Volum:</strong> ${areaOrVolume}</p>
+                            <p><strong>Funcții Suplimentare:</strong> ${config.domesticHotWater ? '✅ ACM' : '❌ ACM'} / ${config.cooling ? '✅ Răcire' : '❌ Răcire'}</p>
+                        </div>
+
+                        <div class="result-detail" style="border-left-color: #28a745;">
+                            <h4>📐 Detalii Calcul (C107)</h4>
+                            <p><strong>Putere Bază:</strong> ${basePower} kW</p>
+                            <p><strong>Formula:</strong></p>
+                            <p style="margin-left: 20px;">${calculationDetails}</p>
+                            <p><strong>Corecție Vitrată (${config.windowArea}, ${config.windowType}):</strong> × ${windowCorrection}</p>
+                            <p><strong>Factor Siguranță:</strong> × 1.1 (Rezervă 10% pentru vârfuri/decongelare)</p>
+                        </div>
+                    </div>
+                `;
+                break;
+        }
+
+        // Adaugă conținutul pasului
+        stepContainer.innerHTML += html;
+
+        // Adaugă butoanele de navigare
+        let buttonHtml = '<div class="button-group">';
+        if (currentStep > 1) {
+            buttonHtml += `<button class="btn btn-secondary" onclick="setStep(${currentStep - 1})">← Înapoi</button>`;
+        }
+        if (currentStep < 8) {
+            buttonHtml += `<button class="btn btn-primary" onclick="setStep(${currentStep + 1})" ${!isStepValid(currentStep) ? 'disabled' : ''}>Continuă →</button>`;
+        } else if (currentStep === 8) {
+             buttonHtml += `<button class="btn btn-primary" onclick="setStep(${currentStep + 1})" ${!isStepValid(currentStep) ? 'disabled' : ''}>Afișează Rezultatele →</button>`;
+        } else if (currentStep === 9) {
+            buttonHtml += `<button class="btn btn-primary" onclick="alert('Funcționalitate de solicitare ofertă trimisă: ${power} kW')">Solicită Ofertă</button>`;
+        }
+        buttonHtml += '</div>';
+
+        stepContainer.innerHTML += buttonHtml;
+
+        // Reîncarcă starea pentru input-uri
+        loadInputs();
+    }
+
+    // Funcție pentru a actualiza starea configuratorului din input-uri
+    function updateConfig(key, value) {
+        if (['floorArea', 'radiatorArea'].includes(key)) {
+            config[key] = parseInt(value) || 0;
+        } else if (key === 'radiatorHeight') {
+            config[key] = parseFloat(value) || 0;
+        } else {
+            config[key] = value;
+        }
+        // Re-randează pentru a actualiza mesajele (ex: volum calculat) și starea butonului
+        renderStepContent();
+    }
+
+    // Funcție pentru a selecta o opțiune (carduri)
+    function selectOption(key, value) {
+        config[key] = value;
+        renderStepContent();
+    }
+
+    // Funcție pentru a comuta opțiunile (Pasul 8)
+    function toggleOption(key) {
+        config[key] = !config[key];
+        renderStepContent();
+    }
+
+    // Funcție pentru a reîncărca valorile în câmpurile input
+    function loadInputs() {
+        if (currentStep === 6) {
+            // Asigură că inputurile numerice au valorile din config
+            if (document.getElementById('floorArea')) document.getElementById('floorArea').value = config.floorArea || '';
+            if (document.getElementById('radiatorArea')) document.getElementById('radiatorArea').value = config.radiatorArea || '';
+            if (document.getElementById('radiatorHeight')) document.getElementById('radiatorHeight').value = config.radiatorHeight || 2.7;
+            if (document.getElementById('insulation')) document.getElementById('insulation').value = config.insulation || '';
+        }
+    }
+
+
+    // Pornire configurator
+    renderStepContent();
+    renderProgressBar();
+</script>
+
+</body>
+</html>
